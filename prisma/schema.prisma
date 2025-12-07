@@ -1,0 +1,763 @@
+// schema.prisma
+// ==================================================
+// SYSTÈME INTÉGRÉ DE GESTION DE BIBLIOTHÈQUE - BCC KISANGANI
+// ==================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================================================
+// MODÈLE UTILISATEUR ET AUTHENTIFICATION
+// ==================================================
+
+model Utilisateur {
+  // IDENTIFIANT
+  id               String    @id @default(uuid())
+  
+  // INFORMATIONS PERSONNELLES
+  email            String    @unique
+  motDePasseHash   String
+  nom              String
+  postNom          String
+  prenom           String?
+  sexe             Sexe
+  dateNaissance    DateTime?
+  telephone        String?
+  adresse          String?
+  matricule        String?   @unique // Pour les agents BCC
+  
+  // PROFIL ET PERMISSIONS
+  qualite          QualiteUtilisateur
+  departement      String?   // Pour agents BCC
+  dateInscription  DateTime  @default(now())
+  
+  // SÉCURITÉ ET CONNEXION
+  estActif         Boolean   @default(true)
+  estVerifie       Boolean   @default(false)
+  dateVerification DateTime?
+  codeVerification String?
+  dateDerniereConnexion DateTime?
+  nombreTentativesEchec    Int       @default(0)
+  derniereTentativeEchec   DateTime?
+  mfaSecret        String?   // 2FA pour admins
+  
+  // QUOTAS ET LIMITES
+  quotaEmprunts    Int       @default(5)  // Personnalisable par qualité
+  dureeMaxEmprunt  Int       @default(14) // Jours
+  
+  // RELATIONS DIRECTES
+  emprunts         Emprunt[]
+  reservations     Reservation[]
+  fichesLecture    FicheLecture[]
+  penalites        Penalite[]
+  suggestions      SuggestionAchat[]
+  sessions         Session[]
+  historiqueConnexions HistoriqueConnexion[]
+  preferences      PreferencesUsager?
+  logsAudit        LogAudit[] // AJOUT CRITIQUE
+  
+  // RELATIONS DE VALIDATION
+  empruntsValides     Emprunt[]           @relation("ValidationEmprunt")
+  fichesLectureEnregistrees FicheLecture[] @relation("EnregistrementLecture")  
+  penalitesValidees   Penalite[]          @relation("ValidationPenalite")
+  suggestionsValidees SuggestionAchat[]   @relation("ValidationSuggestion")
+  commandesValidees   Commande[]          @relation("ValidationCommande")
+  
+  @@map("utilisateurs")
+  @@index([email, qualite])
+  @@index([matricule])
+  @@index([dateInscription])
+}
+
+model Session {
+  id              String   @id @default(uuid())
+  jeton           String   @unique
+  utilisateurId   String
+  dateCreation    DateTime @default(now())
+  dateExpiration  DateTime
+  adresseIP       String?
+  userAgent       String?
+  estActive       Boolean  @default(true)
+  
+  utilisateur     Utilisateur @relation(fields: [utilisateurId], references: [id])
+  
+  @@map("sessions")
+  @@index([dateExpiration])
+}
+
+model HistoriqueConnexion {
+  id              String   @id @default(uuid())
+  utilisateurId   String
+  dateConnexion   DateTime @default(now())
+  adresseIP       String?
+  reussie         Boolean  @default(true)
+  userAgent       String?
+  
+  utilisateur     Utilisateur @relation(fields: [utilisateurId], references: [id])
+  
+  @@map("historique_connexions")
+  @@index([dateConnexion])
+  @@index([utilisateurId, dateConnexion])
+}
+
+model PreferencesUsager {
+  id              String   @id @default(uuid())
+  utilisateurId   String   @unique
+  langue          String   @default("fr")
+  notificationsEmail Boolean @default(true)
+  notificationsSMS Boolean @default(false)
+  centresInteret  String[] // Pour suggestions personnalisées
+  theme           String   @default("clair")
+  
+  utilisateur     Utilisateur @relation(fields: [utilisateurId], references: [id])
+  
+  @@map("preferences_usagers")
+}
+
+// ==================================================
+// MODÈLE PATRIMONIAL AVANCÉ - STANDARDS INTERNATIONAUX
+// ==================================================
+
+model Repertoire {
+  id          String   @id @default(uuid())
+  nom         String
+  description String?
+  code        String   @unique // Code hiérarchique
+  parentId    String?
+  chemin      String   // Chemin complet pour navigation
+  niveau      Int
+  estVisible  Boolean  @default(true)
+  
+  // Relations
+  parent      Repertoire? @relation("RepertoireHierarchie", fields: [parentId], references: [id])
+  enfants     Repertoire[] @relation("RepertoireHierarchie")
+  ouvrages    Ouvrage[]
+  collections Collection[]
+  abonnements Abonnement[] 
+  
+  @@map("repertoires")
+  @@index([chemin])
+  @@index([parentId])
+}
+
+model Collection {
+  id             String   @id @default(uuid())
+  nom            String
+  description    String?
+  code           String   @unique
+  repertoireId   String
+  estSpecialisee Boolean  @default(false) // Fonds spéciaux
+  
+  repertoire     Repertoire @relation(fields: [repertoireId], references: [id])
+  ouvrages       Ouvrage[]
+  abonnements    Abonnement[] 
+  
+  @@map("collections")
+}
+
+model Ouvrage {
+  // IDENTIFIANT
+  id               String    @id @default(uuid())
+  
+  // MÉTADONNÉES STANDARD UNIMARC
+  isbn             String?   @unique
+  titre            String
+  titreOriginal    String?
+  auteur           String
+  collaborateurs   String[]  // Co-auteurs, traducteurs, etc.
+  editeur          String
+  lieuPublication  String?
+  anneePublication Int
+  edition          String?
+  
+  // DESCRIPTION PHYSIQUE
+  langue           String    @default("français")
+  langueOriginale  String?
+  description      String?
+  motsCles         String[]
+  sujetRameau      String[]  // Thésaurus RAMEAU
+  domaine          String?   // Classification Dewey/CDU
+  cote             String?   // Cote de rangement
+  nomCollection    String?   // Nom de la collection
+  nombrePages      Int?
+  format           FormatLivre?
+  typeDocument     TypeDocument?
+  dimensions       String?   // "15x21 cm"
+  
+  // MÉTADONNÉES TECHNIQUES BCC
+  imageCouverture  String?
+  estNumerique     Boolean   @default(false)
+  urlNumerique     String?
+  estRare          Boolean   @default(false)
+  valeurAssurance  Float?
+  notesCritiques   String?   // Notes analytiques
+  resumeAnalyse    String?   // Résumé critique
+  
+  // GESTION ACQUISITION
+  dateAcquisition  DateTime?
+  prixAchat        Float?
+  sourceAcquisition String?  // Don, achat, échange
+  
+  // LOCALISATION
+  repertoireId     String
+  collectionId     String?
+  
+  // Relations
+  repertoire       Repertoire @relation(fields: [repertoireId], references: [id])
+  collection       Collection? @relation(fields: [collectionId], references: [id])
+  exemplaires      Exemplaire[]
+  reservations     Reservation[]
+  suggestions      SuggestionAchat[] @relation("SuggestionOuvrage")
+  suggestionsLiees SuggestionAchat[] @relation("SuggestionLiee")
+  lignesCommande   LigneCommande[] 
+  
+  @@map("ouvrages")
+  @@index([titre])
+  @@index([auteur])
+  @@index([motsCles])
+  @@index([domaine])
+  @@index([anneePublication])
+  @@index([isbn])
+  @@index([dateAcquisition])
+}
+
+model Exemplaire {
+  id                String      @id @default(uuid())
+  codeBarre         String      @unique
+  codeRFID          String?     @unique // Pour phase 2
+  numeroInventaire  String?     @unique
+  etat              EtatExemplaire @default(DISPONIBLE)
+  etatConservation  EtatConservation @default(BON)
+  
+  // DATES IMPORTANTES
+  dateAcquisition   DateTime    @default(now())
+  dateDernierControle DateTime?
+  dateProchainControle DateTime?
+  
+  // SUIVI PATRIMONIAL
+  valeurAssurance   Float?
+  notes             String?     // Dégradations, restaurations
+  estEmpruntable    Boolean     @default(true)
+  localisation      String?     // Rayon, étagère
+  
+  // Relations
+  ouvrageId         String
+  ouvrage           Ouvrage     @relation(fields: [ouvrageId], references: [id])
+  emprunts          Emprunt[]
+  fichesLecture     FicheLecture[]
+  historiqueMaintenance HistoriqueMaintenance[]
+  
+  @@map("exemplaires")
+  @@index([codeBarre])
+  @@index([etat])
+  @@index([etatConservation])
+  @@index([dateProchainControle])
+}
+
+model HistoriqueMaintenance {
+  id              String    @id @default(uuid())
+  exemplaireId    String
+  typeIntervention TypeIntervention
+  dateIntervention DateTime @default(now())
+  description     String
+  cout            Float?
+  technicien      String?
+  prochaineIntervention DateTime?
+  
+  exemplaire      Exemplaire @relation(fields: [exemplaireId], references: [id])
+  
+  @@map("historique_maintenance")
+  @@index([exemplaireId, dateIntervention])
+}
+
+// ==================================================
+// MODÈLE CIRCULATION AVANCÉE - WORKFLOW COMPLET
+// ==================================================
+
+model Emprunt {
+  id                String    @id @default(uuid())
+  dateEmprunt       DateTime  @default(now())
+  dateRetourPrevue  DateTime  // Calculé selon qualité utilisateur
+  dateRetourEffectif DateTime?
+  statut            StatutEmprunt @default(EN_COURS)
+  notes             String?   // Observations retour
+  
+  // CLAIMS ÉLIGIBILITÉ
+  estEligible       Boolean   @default(true) // Contrôle quotas + pénalités
+  raisonRefus       String?
+  
+  // Clés étrangères
+  utilisateurId     String
+  exemplaireId      String
+  bibliothecaireId  String // Qui a validé l'emprunt
+  
+  // Relations
+  utilisateur       Utilisateur @relation(fields: [utilisateurId], references: [id])
+  exemplaire        Exemplaire @relation(fields: [exemplaireId], references: [id])
+  bibliothecaire    Utilisateur @relation("ValidationEmprunt", fields: [bibliothecaireId], references: [id])
+  penalites         Penalite[]
+  
+  @@map("emprunts")
+  @@index([dateRetourPrevue])
+  @@index([utilisateurId, statut])
+  @@index([exemplaireId, dateEmprunt])
+  @@index([statut, dateRetourPrevue]) // Pour alertes
+}
+
+model Reservation {
+  id              String      @id @default(uuid())
+  dateReservation DateTime    @default(now())
+  dateExpiration  DateTime    // 48h après notification
+  dateNotification DateTime?  // Quand notifié
+  statut          StatutReservation @default(ACTIVE)
+  priorite        Int        @default(1) // Gestion priorités agents BCC
+  
+  // Clés étrangères
+  utilisateurId   String
+  ouvrageId       String
+  
+  // Relations
+  utilisateur     Utilisateur @relation(fields: [utilisateurId], references: [id])
+  ouvrage         Ouvrage @relation(fields: [ouvrageId], references: [id])
+  
+  @@map("reservations")
+  @@index([dateExpiration])
+  @@index([ouvrageId, statut])
+  @@index([utilisateurId, dateReservation])
+  @@index([statut, priorite])
+}
+
+// ==================================================
+// MODÈLE CONSULTATION SUR PLACE - TRACABILITÉ
+// ==================================================
+
+model FicheLecture {
+  id              String    @id @default(uuid())
+  dateConsultation DateTime @default(now())
+  heureDebut      DateTime
+  heureFin        DateTime?
+  dureeMinutes    Int?      // Calculé automatiquement
+  notes           String?   // Observations consultation
+  
+  // Clés étrangères
+  utilisateurId   String
+  exemplaireId    String
+  bibliothecaireId String // Qui a enregistré
+  
+  // Relations
+  utilisateur     Utilisateur @relation(fields: [utilisateurId], references: [id])
+  exemplaire      Exemplaire @relation(fields: [exemplaireId], references: [id])
+  bibliothecaire  Utilisateur @relation("EnregistrementLecture", fields: [bibliothecaireId], references: [id])
+  
+  @@map("fiches_lecture")
+  @@index([dateConsultation])
+  @@index([utilisateurId, dateConsultation])
+}
+
+// ==================================================
+// MODÈLE GESTION FINANCIÈRE - PÉNALITÉS AVANCÉES
+// ==================================================
+
+model Penalite {
+  id              String      @id @default(uuid())
+  type            TypePenalite
+  montant         Float
+  montantInitial  Float       // Avant remise éventuelle
+  dateCreation    DateTime    @default(now())
+  datePaiement    DateTime?
+  dateEcheance    DateTime?   // Date limite paiement
+  statut          StatutPenalite @default(EN_ATTENTE)
+  raison          String?
+  justificatif    String?     // Preuve perte/dégradation
+  
+  // GESTION REMISES
+  remisePourcentage Float?    @default(0)
+  motifRemise     String?
+  
+  // Clés étrangères
+  utilisateurId   String
+  empruntId       String?
+  validateurId    String? // Qui a validé la remise
+  
+  // Relations
+  utilisateur     Utilisateur @relation(fields: [utilisateurId], references: [id])
+  emprunt         Emprunt? @relation(fields: [empruntId], references: [id])
+  validateur      Utilisateur? @relation("ValidationPenalite", fields: [validateurId], references: [id])
+  paiements       Paiement[]
+  
+  @@map("penalites")
+  @@index([utilisateurId, statut])
+  @@index([dateCreation])
+  @@index([dateEcheance])
+}
+
+model Paiement {
+  id              String      @id @default(uuid())
+  penaliteId      String
+  montant         Float
+  datePaiement    DateTime    @default(now())
+  modePaiement    ModePaiement
+  reference       String?     // Numéro transaction
+  notes           String?
+  
+  penalite        Penalite @relation(fields: [penaliteId], references: [id])
+  
+  @@map("paiements")
+  @@index([datePaiement])
+}
+
+// ==================================================
+// MODÈLE ACQUISITIONS ET SUGGESTIONS - WORKFLOW COMPLET
+// ==================================================
+
+model SuggestionAchat {
+  id              String        @id @default(uuid())
+  titre           String
+  auteur          String?
+  editeur         String?
+  isbn            String?
+  raison          String        // Justification détaillée
+  urgence         UrgenceAchat  @default(NORMAL)
+  statut          StatutSuggestion @default(EN_ATTENTE)
+  dateSuggestion  DateTime      @default(now())
+  dateTraitement  DateTime?
+  motifRejet      String?
+  
+  // Clés étrangères
+  utilisateurId   String
+  validateurId    String?
+  ouvrageId       String? // Si correspond à un ouvrage existant
+  ouvrageLieId    String? // Ouvrage similaire
+  
+  // Relations
+  utilisateur     Utilisateur @relation(fields: [utilisateurId], references: [id])
+  validateur      Utilisateur? @relation("ValidationSuggestion", fields: [validateurId], references: [id])
+  ouvrageSuggestion Ouvrage?   @relation("SuggestionOuvrage", fields: [ouvrageId], references: [id])
+  ouvrageLie      Ouvrage?     @relation("SuggestionLiee", fields: [ouvrageLieId], references: [id])
+  
+  @@map("suggestions_achat")
+  @@index([statut, dateSuggestion])
+}
+
+model Fournisseur {
+  id          String   @id @default(uuid())
+  nom         String
+  contact     String?
+  email       String?
+  telephone   String?
+  adresse     String?
+  siteWeb     String?
+  notes       String?
+  estActif    Boolean  @default(true)
+  
+  commandes   Commande[]
+  
+  @@map("fournisseurs")
+  @@index([nom])
+}
+
+model Commande {
+  id             String    @id @default(uuid())
+  numeroCommande String    @unique
+  dateCommande   DateTime  @default(now())
+  montantTotal   Float
+  statut         StatutCommande @default(EN_ATTENTE)
+  dateReceptionPrevue DateTime?
+  notes          String?
+  
+  // BUDGET ET FINANCE
+  ligneBudget    String?   // Ligne budgétaire BCC
+  numeroFacture  String?
+  dateFacture    DateTime?
+  
+  fournisseurId  String
+  validateurId   String?   // Qui a validé la commande
+  
+  fournisseur    Fournisseur @relation(fields: [fournisseurId], references: [id])
+  validateur     Utilisateur? @relation("ValidationCommande", fields: [validateurId], references: [id])
+  lignesCommande LigneCommande[]
+  
+  @@map("commandes")
+  @@index([numeroCommande])
+  @@index([dateCommande])
+  @@index([statut])
+}
+
+model LigneCommande {
+  id          String   @id @default(uuid())
+  commandeId  String
+  ouvrageId   String?
+  titre       String
+  auteur      String?
+  isbn        String?
+  quantite    Int      @default(1)
+  prixUnitaire Float
+  statut      StatutLigneCommande @default(COMMANDEE)
+  
+  commande    Commande @relation(fields: [commandeId], references: [id])
+  ouvrage     Ouvrage? @relation(fields: [ouvrageId], references: [id])
+  
+  @@map("lignes_commande")
+  @@index([commandeId])
+}
+
+// ==================================================
+// MODÈLE PÉRIODIQUES ET ABONNEMENTS - GESTION TECHNIQUE
+// ==================================================
+
+model Abonnement {
+  id              String      @id @default(uuid())
+  titrePeriodique String
+  issn            String?
+  editeur         String
+  frequence       FrequencePeriodique
+  dateDebut       DateTime
+  dateFin         DateTime
+  prix            Float
+  statut          StatutAbonnement @default(ACTIF)
+  
+  // GESTION RENOUVELLEMENT
+  dateRenouvellement DateTime? // Rappels J-90, J-60, J-30
+  estAutoRenouvellement Boolean @default(false)
+  
+  // LOCALISATION
+  repertoireId    String?
+  collectionId    String?
+  
+  repertoire      Repertoire? @relation(fields: [repertoireId], references: [id])
+  collection      Collection? @relation(fields: [collectionId], references: [id])
+  numeros         NumeroPeriodique[]
+  
+  @@map("abonnements")
+  @@index([titrePeriodique])
+  @@index([dateFin])
+  @@index([statut])
+}
+
+model NumeroPeriodique {
+  id             String    @id @default(uuid())
+  numero         String    // "Vol. 15, No. 3"
+  datePublication DateTime
+  dateReception  DateTime?
+  statut         StatutNumero @default(ATTENDU)
+  notes          String?   // Retards, manquants
+  
+  abonnementId   String
+  
+  abonnement     Abonnement @relation(fields: [abonnementId], references: [id])
+  
+  @@map("numeros_periodiques")
+  @@index([abonnementId, datePublication])
+  @@index([statut])
+}
+
+// ==================================================
+// MODÈLE STATISTIQUES ET AUDIT - TABLEAUX DE BORD
+// ==================================================
+
+model StatistiqueUsage {
+  id              String    @id @default(uuid())
+  date            DateTime  // Agrégation quotidienne
+  type            TypeStatistique
+  valeur          Int
+  details         Json?     // Données détaillées
+  
+  @@map("statistiques_usage")
+  @@index([date, type])
+}
+
+model LogAudit {
+  id              String    @id @default(uuid())
+  date            DateTime  @default(now())
+  utilisateurId   String?
+  action          String
+  tableConcernee  String?
+  enregistrementId String?
+  anciennesValeures Json?
+  nouvellesValeures Json?
+  adresseIP       String?
+  
+  utilisateur     Utilisateur? @relation(fields: [utilisateurId], references: [id])
+  
+  @@map("logs_audit")
+  @@index([date])
+  @@index([utilisateurId, date])
+  @@index([action])
+}
+
+// ==================================================
+// ENUMÉRATIONS COMPLÈTES - MAINTENANCE CENTRALISÉE
+// ==================================================
+
+enum QualiteUtilisateur {
+  SUPER_ADMIN
+  DIRECTEUR
+  BIBLIOTHECAIRE
+  AGENT_BCC
+  ETUDIANT
+  ELEVE
+  EMPLOYEUR
+  EXTERNE
+}
+
+enum Sexe {
+  MASCULIN
+  FEMININ
+}
+
+enum FormatLivre {
+  POCHE
+  BROCHÉ
+  RELIÉ
+  NUMÉRIQUE
+  AUDIO
+}
+
+enum TypeDocument {
+  LIVRE
+  THÈSE
+  RAPPORT
+  ACTES_COLLOQUE
+  DOCUMENT_OFFICIEL
+  REVUE
+  JOURNAL
+  CARTE
+  MANUSCRIT
+}
+
+enum EtatExemplaire {
+  DISPONIBLE
+  EMPRUNTE
+  EN_RETARD
+  PERDU
+  EN_RESTAURATION
+  HORS_PRET
+  RETIRE
+}
+
+enum EtatConservation {
+  EXCELLENT
+  BON
+  MOYEN
+  MAUVAIS
+  HORS_SERVICE
+}
+
+enum TypeIntervention {
+  CONTROLE
+  RESTAURATION
+  NETTOYAGE
+  RELIURE
+  NUMERISATION
+}
+
+enum StatutEmprunt {
+  EN_COURS
+  RETOURNE
+  EN_RETARD
+  PERDU
+  ANNULE
+}
+
+enum StatutReservation {
+  ACTIVE
+  EXPIREE
+  ANNULEE
+  SATISFAITE
+  EN_ATTENTE
+}
+
+enum TypePenalite {
+  RETARD
+  PERTE
+  DEGRADATION
+  ADMINISTRATIF
+}
+
+enum StatutPenalite {
+  EN_ATTENTE
+  PAYEE
+  REMISE
+  ANNULEE
+  EN_RETARD
+}
+
+enum ModePaiement {
+  ESPECES
+  CHEQUE
+  VIREMENT
+  MOBILE_MONEY
+  CARTE
+}
+
+enum StatutSuggestion {
+  EN_ATTENTE
+  APPROUVEE
+  REJETEE
+  COMMANDEE
+  RECEPTIONNEE
+}
+
+enum UrgenceAchat {
+  FAIBLE
+  NORMAL
+  ELEVE
+  URGENT
+}
+
+enum StatutCommande {
+  EN_ATTENTE
+  VALIDEE
+  COMMANDEE
+  RECEPTIONNEE
+  ANNULEE
+  PARTIELLE
+}
+
+enum StatutLigneCommande {
+  COMMANDEE
+  RECEPTIONNEE
+  ANNULEE
+}
+
+enum FrequencePeriodique {
+  QUOTIDIEN
+  HEBDOMADAIRE
+  MENSUEL
+  BIMESTRIEL
+  TRIMESTRIEL
+  SEMESTRIEL
+  ANNUEL
+}
+
+enum StatutAbonnement {
+  ACTIF
+  EXPIRE
+  RESILIE
+  EN_COURS
+}
+
+enum StatutNumero {
+  ATTENDU
+  RECU
+  EN_RETARD
+  MANQUANT
+  RECLAME
+}
+
+enum TypeStatistique {
+  EMPRUNTS_JOUR
+  RETOURS_JOUR
+  NOUVEAUX_USAGERS
+  CONSULTATIONS_SUR_PLACE
+  PENALITES_ACTIVES
+  TAUX_ROTATION
+  DISPONIBILITE_EXEMPLAIRES
+  RESERVATIONS_ACTIVES
+}
