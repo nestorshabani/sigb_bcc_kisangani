@@ -1,5 +1,6 @@
 // src/lib/permissions.ts
 import { QualiteUtilisateur } from "@prisma/client";
+import { User } from "../types/auth";
 
 // Types pour les permissions
 export type ActionType = "CREATE" | "READ" | "UPDATE" | "DELETE" | "VALIDATE";
@@ -18,28 +19,55 @@ export type ResourceType =
   | "AUDIT"
   | "PARAMETRE";
 
-export interface UserContext {
-  userId: string;
-  qualite: QualiteUtilisateur;
-  departement?: string;
-  matricule?: string;
-  email: string;
-}
+export type UserContext = User;
 
 export interface Permission {
   qualite: QualiteUtilisateur;
   resources: {
     [key in ResourceType]?: {
-      actions: ActionType[];
+      actions: readonly ActionType[];
       restrictions?: {
-        propreDonnees?: boolean; // Accès seulement à ses propres données
-        departement?: boolean; // Limité à son département
-        validationRequise?: boolean; // Besoin validation hiérarchique
+        propreDonnees?: boolean;
+        departement?: boolean;
+        validationRequise?: boolean;
       };
     };
   };
-  routesAutorisees: string[]; // Routes d'interface autorisées
+  routesAutorisees: string[];
 }
+
+// Configuration pour l'accès TOTAL (utilisée par SUPER_ADMIN et DIRECTEUR)
+const FULL_ACCESS_RESOURCES = {
+  UTILISATEUR: {
+    actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
+  },
+  OUVRAGE: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
+  EXEMPLAIRE: {
+    actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
+  },
+  EMPRUNT: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
+  RESERVATION: {
+    actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
+  },
+  COMMANDE: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
+  PENALITE: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
+  SUGGESTION: {
+    actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
+  },
+  FOURNISSEUR: {
+    actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
+  },
+  ABONNEMENT: {
+    actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
+  },
+  STATISTIQUE: {
+    actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
+  },
+  AUDIT: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
+  PARAMETRE: {
+    actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
+  },
+} as const;
 
 // =======================
 // DÉFINITION DES PERMISSIONS PAR QUALITÉ
@@ -49,37 +77,7 @@ export const PERMISSIONS_PAR_QUALITE: Permission[] = [
   // SUPER_ADMIN - Accès complet au système
   {
     qualite: QualiteUtilisateur.SUPER_ADMIN,
-    resources: {
-      UTILISATEUR: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-      OUVRAGE: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
-      EXEMPLAIRE: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-      EMPRUNT: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
-      RESERVATION: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-      COMMANDE: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
-      PENALITE: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
-      SUGGESTION: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-      FOURNISSEUR: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-      ABONNEMENT: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-      STATISTIQUE: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-      AUDIT: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
-      PARAMETRE: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-    },
+    resources: FULL_ACCESS_RESOURCES,
     routesAutorisees: [
       "/super-admin",
       "/super-admin/utilisateurs",
@@ -95,34 +93,10 @@ export const PERMISSIONS_PAR_QUALITE: Permission[] = [
     ],
   },
 
-  // DIRECTEUR - Gestion complète de la bibliothèque
+  // DIRECTEUR - Accès complet comme SUPER_ADMIN
   {
     qualite: QualiteUtilisateur.DIRECTEUR,
-    resources: {
-      UTILISATEUR: { actions: ["CREATE", "READ", "UPDATE", "VALIDATE"] },
-      OUVRAGE: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
-      EXEMPLAIRE: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-      EMPRUNT: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
-      RESERVATION: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-      COMMANDE: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
-      PENALITE: { actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"] },
-      SUGGESTION: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-      FOURNISSEUR: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-      ABONNEMENT: {
-        actions: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      },
-      STATISTIQUE: { actions: ["CREATE", "READ", "UPDATE", "VALIDATE"] },
-      AUDIT: { actions: ["READ"] },
-      PARAMETRE: { actions: ["READ", "UPDATE"] },
-    },
+    resources: FULL_ACCESS_RESOURCES,
     routesAutorisees: [
       "/directeur",
       "/directeur/budget",
@@ -131,6 +105,10 @@ export const PERMISSIONS_PAR_QUALITE: Permission[] = [
       "/directeur/statistiques",
       "/bibliothecaire",
       "/agent-bcc",
+      "/etudiant",
+      "/eleve",
+      "/employeur",
+      "/externe",
     ],
   },
 
@@ -157,7 +135,7 @@ export const PERMISSIONS_PAR_QUALITE: Permission[] = [
       STATISTIQUE: { actions: ["READ"] },
       AUDIT: { actions: ["READ"] },
       PARAMETRE: { actions: ["READ"] },
-    },
+    } as const,
     routesAutorisees: [
       "/bibliothecaire",
       "/bibliothecaire/ouvrages",
@@ -185,7 +163,7 @@ export const PERMISSIONS_PAR_QUALITE: Permission[] = [
       PENALITE: { actions: ["READ"] },
       SUGGESTION: { actions: ["CREATE", "READ"] },
       STATISTIQUE: { actions: ["READ"] },
-    },
+    } as const,
     routesAutorisees: [
       "/agent-bcc",
       "/agent-bcc/mes-emprunts",
@@ -209,7 +187,7 @@ export const PERMISSIONS_PAR_QUALITE: Permission[] = [
         restrictions: { propreDonnees: true },
       },
       SUGGESTION: { actions: ["CREATE"] },
-    },
+    } as const,
     routesAutorisees: [
       "/etudiant",
       "/etudiant/mes-emprunts",
@@ -231,7 +209,7 @@ export const PERMISSIONS_PAR_QUALITE: Permission[] = [
         actions: ["CREATE", "READ"],
         restrictions: { propreDonnees: true },
       },
-    },
+    } as const,
     routesAutorisees: [
       "/eleve",
       "/eleve/mes-emprunts",
@@ -254,7 +232,7 @@ export const PERMISSIONS_PAR_QUALITE: Permission[] = [
         restrictions: { propreDonnees: true },
       },
       SUGGESTION: { actions: ["CREATE"] },
-    },
+    } as const,
     routesAutorisees: [
       "/employeur",
       "/employeur/mes-emprunts",
@@ -276,7 +254,7 @@ export const PERMISSIONS_PAR_QUALITE: Permission[] = [
         actions: ["CREATE", "READ"],
         restrictions: { propreDonnees: true },
       },
-    },
+    } as const,
     routesAutorisees: [
       "/externe",
       "/externe/mes-emprunts",
@@ -303,6 +281,7 @@ export function peutAccederRoute(
     "/auth/deconnexion",
     "/profil",
     "/mon-compte",
+    "/non-autorise",
   ];
 
   if (routesCommunes.some((route) => pathname.startsWith(route))) {
@@ -330,6 +309,8 @@ export function peutEffectuerAction(
 
   const resourceConfig = permission.resources[resource];
 
+  // La vérification des actions doit être adaptée pour les tableaux en lecture seule
+  // .includes() fonctionne sur les tableaux readonly.
   if (!resourceConfig || !resourceConfig.actions.includes(action)) {
     return false;
   }
@@ -338,9 +319,17 @@ export function peutEffectuerAction(
   const restrictions = resourceConfig.restrictions;
 
   if (restrictions) {
+    // Les administrateurs avec accès total (SUPER_ADMIN, DIRECTEUR) ignorent les restrictions
+    if (
+      utilisateur.qualite === QualiteUtilisateur.SUPER_ADMIN ||
+      utilisateur.qualite === QualiteUtilisateur.DIRECTEUR
+    ) {
+      return true;
+    }
+
     // Restriction aux propres données
     if (restrictions.propreDonnees && proprietaireDonnees) {
-      if (utilisateur.userId !== proprietaireDonnees) {
+      if (utilisateur.id !== proprietaireDonnees) {
         return false;
       }
     }
@@ -449,7 +438,7 @@ export function peutAccederSesDonnees(
   cibleUserId: string
 ): boolean {
   // Un utilisateur peut toujours accéder à ses propres données
-  if (utilisateur.userId === cibleUserId) {
+  if (utilisateur.id === cibleUserId) {
     return true;
   }
 

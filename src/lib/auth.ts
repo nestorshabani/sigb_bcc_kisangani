@@ -1,99 +1,241 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 // src/lib/auth.ts
 import { SignJWT, jwtVerify } from "jose";
-import { PrismaClient, QualiteUtilisateur } from "@prisma/client";
+import { QualiteUtilisateur, Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { NextRequest } from "next/server";
+import {
+  User,
+  LoginCredentials,
+  AuthResult,
+  TokenPayload,
+} from "../types/auth";
+import { prisma } from "./prisma";
 
-const prisma = new PrismaClient();
+const JWT_SECRET = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error("JWT_SECRET manquant ou trop court");
+  }
+  return new TextEncoder().encode(secret);
+};
 
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    "votre-super-secret-jwt-32-caracteres-minimum-pour-bcc-kisangani-2025"
-);
-
+const TOKEN_EXPIRY = "2h";
 const MAX_LOGIN_ATTEMPTS = 5;
-const LOCKOUT_DURATION = 15 * 60 * 1000; // 15 minutes
-const TOKEN_EXPIRY = "8h"; // Plus long pour usage bureau
+const LOCKOUT_DURATION = 15 * 60 * 1000;
 
 const loginAttempts = new Map<
   string,
   { count: number; lockUntil: number; lastAttempt: number }
 >();
 
-export interface User {
-  id: string;
-  email: string;
-  nom: string;
-  postNom: string;
-  prenom?: string | null;
-  telephone?: string | null;
-  qualite: QualiteUtilisateur;
-  departement?: string | null;
-  matricule?: string | null;
-  estActif: boolean;
-  estVerifie: boolean;
-  dateDerniereConnexion?: Date | null;
-  // QUOTAS EMPRUNT (AJOUTÉS POUR COHÉRENCE SCHÉMA)
-  dureeMaxEmprunt: number;
-  quotaEmprunts: number;
-}
-
-export interface LoginCredentials {
-  email: string;
-  motDePasse: string;
-}
-
-export interface AuthResult {
-  success: boolean;
-  user?: User;
-  error?: string;
-  remainingAttempts?: number;
-  token?: string;
-}
-
-interface TokenPayload extends Record<string, unknown> {
-  userId: string;
-  email: string;
-  nom: string;
-  postNom: string;
-  prenom?: string | null;
-  qualite: QualiteUtilisateur;
-  departement?: string | null;
-  matricule?: string | null;
-  dureeMaxEmprunt: number;
-  quotaEmprunts: number;
-  iss: string;
-  aud: string;
-  exp?: number;
-  iat?: number;
-  nbf?: number;
-}
-
 export class AuthService {
-  static async getCurrentUser(request?: NextRequest): Promise<User | null> {
-    try {
-      let token: string | null = null;
+  static getCurrentUser() {
+    throw new Error("Method not implemented.");
+  }
 
-      if (request) {
-        const authHeader = request.headers.get("authorization");
-        if (authHeader?.startsWith("Bearer ")) {
-          token = authHeader.substring(7);
-        }
-      } else {
-        try {
-          const { cookies } = await import("next/headers");
-          const cookieStore = await cookies();
-          token = cookieStore.get("auth-token")?.value || null;
-        } catch (_error) {
-          return null;
-        }
+  static async verifyCredentials(
+    credentials: LoginCredentials
+  ): Promise<AuthResult> {
+    const { email, motDePasse } = credentials;
+
+    try {
+      if (!email?.trim() || !motDePasse) {
+        return {
+          success: false,
+          error: "L'email et le mot de passe sont requis",
+        };
       }
 
-      if (!token) return null;
-      return await AuthService.verifyToken(token);
-    } catch (_error) {
+      const cleanEmail = email.toLowerCase().trim();
+      const attemptCheck = this.checkLoginAttempts(cleanEmail);
+
+      if (!attemptCheck.allowed) {
+        return {
+          success: false,
+          error: "Compte temporairement verrouillé. Réessayez dans 15 minutes.",
+          remainingAttempts: 0,
+        };
+      }
+
+      const user = await prisma.utilisateur.findUnique({
+        where: { email: cleanEmail },
+        select: {
+          id: true,
+          email: true,
+          motDePasseHash: true,
+          nom: true,
+          postNom: true,
+          prenom: true,
+          telephone: true,
+          qualite: true,
+          departement: true,
+          matricule: true,
+          estActif: true,
+          estVerifie: true,
+          dateDerniereConnexion: true,
+          nombreTentativesEchec: true,
+          dureeMaxEmprunt: true,
+          quotaEmprunts: true,
+          dateInscription: true,
+        },
+      });
+
+      await bcrypt.compare(
+        "dummy-password-for-timing",
+        "$2a$12$fakeHashForTimingProtection.fake"
+      );
+
+      if (!user) {
+        const remaining = this.recordFailedAttempt(cleanEmail);
+        return {
+          success: false,
+          error: "Email ou mot de passe incorrect",
+          remainingAttempts: remaining,
+        };
+      }
+
+      if (!user.estActif) {
+        return {
+          success: false,
+          error: "Compte désactivé. Contactez l'administrateur.",
+        };
+      }
+
+      if (!user.estVerifie) {
+        return {
+          success: false,
+          error: "Compte non vérifié. Vérifiez votre email.",
+        };
+      }
+
+      const isPasswordValid = await bcrypt.compare(
+        motDePasse,
+        user.motDePasseHash
+      );
+
+      if (!isPasswordValid) {
+        await prisma.utilisateur.update({
+          where: { id: user.id },
+          data: {
+            nombreTentativesEchec: user.nombreTentativesEchec + 1,
+            derniereTentativeEchec: new Date(),
+          },
+        });
+
+        const remaining = this.recordFailedAttempt(cleanEmail);
+        return {
+          success: false,
+          error: "Email ou mot de passe incorrect",
+          remainingAttempts: remaining,
+        };
+      }
+
+      this.resetAttempts(cleanEmail);
+
+      await prisma.utilisateur.update({
+        where: { id: user.id },
+        data: {
+          nombreTentativesEchec: 0,
+          derniereTentativeEchec: null,
+          dateDerniereConnexion: new Date(),
+        },
+      });
+
+      await this.auditLogin(user.id, "CONNEXION_REUSSIE");
+
+      const userResult: User = {
+        id: user.id,
+        email: user.email,
+        nom: user.nom,
+        postNom: user.postNom,
+        prenom: user.prenom,
+        telephone: user.telephone,
+        qualite: user.qualite,
+        departement: user.departement,
+        matricule: user.matricule,
+        estActif: user.estActif,
+        estVerifie: user.estVerifie,
+        dateDerniereConnexion: user.dateDerniereConnexion,
+        dureeMaxEmprunt: user.dureeMaxEmprunt,
+        quotaEmprunts: user.quotaEmprunts,
+        dateInscription: user.dateInscription,
+      };
+
+      const token = await this.createToken(userResult);
+      return { success: true, user: userResult, token };
+    } catch (error) {
+      console.error("Erreur vérification identifiants:", error);
+      return { success: false, error: "Erreur technique. Veuillez réessayer." };
+    }
+  }
+
+  static async createToken(user: User): Promise<string> {
+    const payload: TokenPayload = {
+      id: user.id,
+      email: user.email,
+      nom: user.nom,
+      postNom: user.postNom,
+      prenom: user.prenom,
+      qualite: user.qualite,
+      departement: user.departement,
+      matricule: user.matricule,
+      dureeMaxEmprunt: user.dureeMaxEmprunt,
+      quotaEmprunts: user.quotaEmprunts,
+      iss: "sgb-bcc-kisangani",
+      aud: "application-bibliotheque",
+    };
+
+    return await new SignJWT(payload)
+      .setProtectedHeader({ alg: "HS256" })
+      .setExpirationTime(TOKEN_EXPIRY)
+      .setIssuedAt()
+      .setNotBefore(Math.floor(Date.now() / 1000) - 60)
+      .sign(JWT_SECRET());
+  }
+
+  static async verifyToken(token: string): Promise<User | null> {
+    try {
+      const { payload } = await jwtVerify(token, JWT_SECRET());
+      const data = payload as unknown as TokenPayload;
+
+      if (
+        data.iss !== "sgb-bcc-kisangani" ||
+        data.aud !== "application-bibliotheque"
+      ) {
+        return null;
+      }
+
+      if (!Object.values(QualiteUtilisateur).includes(data.qualite)) {
+        return null;
+      }
+
+      const userFromDb = await prisma.utilisateur.findUnique({
+        where: { id: data.id },
+        select: {
+          id: true,
+          email: true,
+          nom: true,
+          postNom: true,
+          prenom: true,
+          telephone: true,
+          qualite: true,
+          departement: true,
+          matricule: true,
+          estActif: true,
+          estVerifie: true,
+          dateDerniereConnexion: true,
+          dureeMaxEmprunt: true,
+          quotaEmprunts: true,
+          dateInscription: true,
+        },
+      });
+
+      if (!userFromDb || !userFromDb.estActif || !userFromDb.estVerifie) {
+        return null;
+      }
+
+      return userFromDb;
+    } catch {
       return null;
     }
   }
@@ -102,13 +244,40 @@ export class AuthService {
     request: NextRequest
   ): Promise<User | null> {
     try {
+      let token: string | null = null;
+
       const authHeader = request.headers.get("authorization");
-      if (!authHeader?.startsWith("Bearer ")) return null;
-      const token = authHeader.substring(7);
-      return await AuthService.verifyToken(token);
-    } catch (_error) {
+      if (authHeader?.startsWith("Bearer ")) {
+        token = authHeader.substring(7);
+      }
+
+      if (!token) {
+        const cookies = request.cookies.get("auth-token");
+        token = cookies?.value || null;
+      }
+
+      if (!token) return null;
+      return await this.verifyToken(token);
+    } catch {
       return null;
     }
+  }
+
+  static async requireApiAuth(
+    request: NextRequest,
+    requiredQualite?: QualiteUtilisateur
+  ): Promise<User> {
+    const user = await this.getCurrentUserFromRequest(request);
+
+    if (!user) {
+      throw new Error("Authentification requise");
+    }
+
+    if (requiredQualite && user.qualite !== requiredQualite) {
+      throw new Error("Accès non autorisé");
+    }
+
+    return user;
   }
 
   private static checkLoginAttempts(email: string): {
@@ -155,213 +324,25 @@ export class AuthService {
     loginAttempts.delete(email);
   }
 
-  static async verifyCredentials(
-    credentials: LoginCredentials
-  ): Promise<AuthResult> {
-    const { email, motDePasse } = credentials;
-
+  private static async auditLogin(
+    userId: string,
+    action: string,
+    details?: Record<string, unknown>
+  ): Promise<void> {
     try {
-      if (!email?.trim() || !motDePasse) {
-        return {
-          success: false,
-          error: "L'email et le mot de passe sont requis",
-        };
-      }
+      const nouvellesValeures: Prisma.InputJsonValue = details
+        ? JSON.parse(JSON.stringify(details))
+        : {};
 
-      const cleanEmail = email.toLowerCase().trim();
-      const attemptCheck = this.checkLoginAttempts(cleanEmail);
-      if (!attemptCheck.allowed) {
-        return {
-          success: false,
-          error: "Compte temporairement verrouillé. Réessayez dans 15 minutes.",
-          remainingAttempts: 0,
-        };
-      }
-
-      const user = await prisma.utilisateur.findUnique({
-        where: { email: cleanEmail },
-        select: {
-          id: true,
-          email: true,
-          motDePasseHash: true,
-          nom: true,
-          postNom: true,
-          prenom: true,
-          telephone: true,
-          qualite: true,
-          departement: true,
-          matricule: true,
-          estActif: true,
-          estVerifie: true,
-          dateDerniereConnexion: true,
-          nombreTentativesEchec: true,
-          // AJOUT DES CHAMPS MANQUANTS
-          dureeMaxEmprunt: true,
-          quotaEmprunts: true,
-        },
-      });
-
-      // Protection timing attack
-      const fakeHash = "$2a$12$fakeHashForTimingProtection.fake";
-      await bcrypt.compare("dummy-password-for-timing", fakeHash);
-
-      if (!user) {
-        const remaining = this.recordFailedAttempt(cleanEmail);
-        return {
-          success: false,
-          error: "Email ou mot de passe incorrect",
-          remainingAttempts: remaining,
-        };
-      }
-
-      if (!user.estActif) {
-        return {
-          success: false,
-          error: "Compte désactivé. Contactez l'administrateur.",
-        };
-      }
-
-      if (!user.estVerifie) {
-        return {
-          success: false,
-          error: "Compte non vérifié. Vérifiez votre email.",
-        };
-      }
-
-      const isPasswordValid = await bcrypt.compare(
-        motDePasse,
-        user.motDePasseHash
-      );
-      if (!isPasswordValid) {
-        // Mettre à jour le compteur d'échecs dans la base
-        await prisma.utilisateur.update({
-          where: { id: user.id },
-          data: {
-            nombreTentativesEchec: user.nombreTentativesEchec + 1,
-            derniereTentativeEchec: new Date(),
-          },
-        });
-
-        const remaining = this.recordFailedAttempt(cleanEmail);
-        return {
-          success: false,
-          error: "Email ou mot de passe incorrect",
-          remainingAttempts: remaining,
-        };
-      }
-
-      // Réinitialiser les tentatives en cas de succès
-      this.resetAttempts(cleanEmail);
-      await prisma.utilisateur.update({
-        where: { id: user.id },
-        data: {
-          nombreTentativesEchec: 0,
-          derniereTentativeEchec: null,
-          dateDerniereConnexion: new Date(),
-        },
-      });
-
-      await this.auditLogin(user);
-
-      // Création de l'objet User avec TOUS les champs requis
-      const userResult: User = {
-        id: user.id,
-        email: user.email,
-        nom: user.nom,
-        postNom: user.postNom,
-        prenom: user.prenom,
-        telephone: user.telephone,
-        qualite: user.qualite,
-        departement: user.departement,
-        matricule: user.matricule,
-        estActif: user.estActif,
-        estVerifie: user.estVerifie,
-        dateDerniereConnexion: user.dateDerniereConnexion,
-        dureeMaxEmprunt: user.dureeMaxEmprunt,
-        quotaEmprunts: user.quotaEmprunts,
-      };
-
-      const token = await this.createToken(userResult);
-
-      return { success: true, user: userResult, token };
-    } catch (error) {
-      console.error("Erreur lors de la vérification des identifiants:", error);
-      return { success: false, error: "Erreur technique. Veuillez réessayer." };
-    }
-  }
-
-  static async createToken(user: User): Promise<string> {
-    const payload: TokenPayload = {
-      userId: user.id,
-      email: user.email,
-      nom: user.nom,
-      postNom: user.postNom,
-      prenom: user.prenom,
-      qualite: user.qualite,
-      departement: user.departement,
-      matricule: user.matricule,
-      dureeMaxEmprunt: user.dureeMaxEmprunt,
-      quotaEmprunts: user.quotaEmprunts,
-      iss: "sgb-bcc-kisangani",
-      aud: "application-bibliotheque",
-    };
-
-    return await new SignJWT(payload)
-      .setProtectedHeader({ alg: "HS256" })
-      .setExpirationTime(TOKEN_EXPIRY)
-      .setIssuedAt()
-      .setNotBefore(Math.floor(Date.now() / 1000))
-      .sign(JWT_SECRET);
-  }
-
-  static async verifyToken(token: string): Promise<User | null> {
-    try {
-      const { payload } = await jwtVerify(token, JWT_SECRET);
-      const data = payload as TokenPayload;
-
-      if (
-        data.iss !== "sgb-bcc-kisangani" ||
-        data.aud !== "application-bibliotheque"
-      )
-        return null;
-
-      if (!Object.values(QualiteUtilisateur).includes(data.qualite))
-        return null;
-
-      return {
-        id: data.userId,
-        email: data.email,
-        nom: data.nom,
-        postNom: data.postNom,
-        prenom: data.prenom || null,
-        telephone: null,
-        qualite: data.qualite,
-        departement: data.departement || null,
-        matricule: data.matricule || null,
-        estActif: true,
-        estVerifie: true,
-        dateDerniereConnexion: null,
-        dureeMaxEmprunt: data.dureeMaxEmprunt,
-        quotaEmprunts: data.quotaEmprunts,
-      };
-    } catch {
-      return null;
-    }
-  }
-
-  private static async auditLogin(user: User): Promise<void> {
-    try {
       await prisma.logAudit.create({
         data: {
-          utilisateurId: user.id,
-          action: "CONNEXION_REUSSIE",
+          utilisateurId: userId,
+          action,
           tableConcernee: "utilisateurs",
-          enregistrementId: user.id,
+          enregistrementId: userId,
           adresseIP: "system-auth",
-          anciennesValeures: {},
-          nouvellesValeures: {
-            dateDerniereConnexion: new Date().toISOString(),
-          },
+          anciennesValeures: {} as Prisma.InputJsonValue,
+          nouvellesValeures,
         },
       });
     } catch (error) {
@@ -369,30 +350,21 @@ export class AuthService {
     }
   }
 
-  static async auditLogout(user: User): Promise<void> {
+  static async auditLogout(userId: string): Promise<void> {
     try {
       await prisma.logAudit.create({
         data: {
-          utilisateurId: user.id,
+          utilisateurId: userId,
           action: "DECONNEXION",
           tableConcernee: "utilisateurs",
-          enregistrementId: user.id,
+          enregistrementId: userId,
           adresseIP: "system-auth",
-          anciennesValeures: {},
-          nouvellesValeures: {},
+          anciennesValeures: {} as Prisma.InputJsonValue,
+          nouvellesValeures: {} as Prisma.InputJsonValue,
         },
       });
     } catch (error) {
       console.error("Erreur audit logout:", error);
-    }
-  }
-
-  static async logout(): Promise<void> {
-    try {
-      console.log("Déconnexion effectuée avec succès");
-    } catch (error) {
-      console.error("Erreur lors du processus de déconnexion:", error);
-      throw error;
     }
   }
 
@@ -405,11 +377,14 @@ export class AuthService {
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+        const error = await response.json().catch(() => ({}));
+        return {
+          success: false,
+          error: error.error || `Erreur HTTP ${response.status}`,
+        };
       }
 
-      const result: AuthResult = await response.json();
-      return result;
+      return await response.json();
     } catch (error) {
       console.error("Erreur clientLogin:", error);
       return {
@@ -421,13 +396,7 @@ export class AuthService {
 
   static async clientLogout(): Promise<void> {
     try {
-      const response = await fetch("/api/auth/deconnexion", {
-        method: "POST",
-      });
-
-      if (!response.ok) {
-        console.warn(`Logout API call failed with HTTP ${response.status}`);
-      }
+      await fetch("/api/auth/deconnexion", { method: "POST" });
     } catch (error) {
       console.error("Erreur déconnexion API:", error);
     }
@@ -435,11 +404,7 @@ export class AuthService {
 
   static async clientGetCurrentUser(): Promise<User | null> {
     try {
-      const res = await fetch("/api/auth/me", {
-        headers: {
-          "Content-Type": "application/json",
-        },
-      });
+      const res = await fetch("/api/auth/me");
 
       if (!res.ok) {
         return null;
@@ -457,11 +422,21 @@ export class AuthService {
     const now = Date.now();
     for (const [email, attempt] of loginAttempts.entries()) {
       if (now - attempt.lastAttempt > 60 * 60 * 1000)
-        // 1 heure
         loginAttempts.delete(email);
     }
   }
+
+  static async hashPassword(password: string): Promise<string> {
+    const salt = await bcrypt.genSalt(12);
+    return bcrypt.hash(password, salt);
+  }
+
+  static async verifyPassword(
+    password: string,
+    hash: string
+  ): Promise<boolean> {
+    return bcrypt.compare(password, hash);
+  }
 }
 
-// Nettoyage périodique des tentatives expirées
 setInterval(() => AuthService.cleanupExpiredAttempts(), 60 * 60 * 1000);

@@ -1,7 +1,3 @@
-// ==================================================
-// LAYOUT PRINCIPAL - SGB BCC KISANGANI
-// ==================================================
-
 import type { Metadata, Viewport } from "next";
 import { Toaster } from "sonner";
 import { Inter } from "next/font/google";
@@ -9,7 +5,6 @@ import ReactQueryProvider from "@/providers/react-query-provider";
 import { ThemeProvider } from "@/providers/theme-provider";
 import "./globals.css";
 
-// Configuration des polices optimisées
 const inter = Inter({
   subsets: ["latin"],
   display: "swap",
@@ -36,15 +31,9 @@ export const metadata: Metadata = {
   authors: [{ name: "Banque Centrale du Congo - Direction Kisangani" }],
   creator: "Direction des Systèmes d'Information - BCC",
   publisher: "Banque Centrale du Congo",
-  formatDetection: {
-    email: false,
-    address: false,
-    telephone: false,
-  },
+  formatDetection: { email: false, address: false, telephone: false },
   metadataBase: new URL("https://sgb.bcc.cd"),
-  alternates: {
-    canonical: "/",
-  },
+  alternates: { canonical: "/" },
   robots: {
     index: true,
     follow: true,
@@ -66,7 +55,7 @@ export const metadata: Metadata = {
       { url: "/images/logo_bcc.png", sizes: "180x180", type: "image/png" },
     ],
   },
-  manifest: "/manifest.json", // Pour PWA
+  manifest: "/manifest.json",
   openGraph: {
     type: "website",
     locale: "fr_CD",
@@ -112,34 +101,18 @@ export default function RootLayout({ children }: RootLayoutProps) {
   return (
     <html lang="fr" className={inter.variable} suppressHydrationWarning>
       <head>
-        {/* Ajout du logo dans l'onglet du navigateur */}
-        <link
-          rel="icon"
-          type="image/png"
-          href="/images/logo_bcc.png"
-        />
-        <link
-          rel="apple-touch-icon"
-          href="/images/logo_bcc.png"
-        />
+        <link rel="icon" type="image/png" href="/images/logo_bcc.png" />
+        <link rel="apple-touch-icon" href="/images/logo_bcc.png" />
       </head>
       <body
-        className={`
-          ${inter.className} 
-          antialiased 
-          font-sans 
-          min-h-screen 
-          bg-background 
-          text-foreground
-          selection:bg-primary selection:text-primary-foreground
-        `}
+        className={`${inter.className} antialiased font-sans min-h-screen bg-background text-foreground selection:bg-primary selection:text-primary-foreground`}
         suppressHydrationWarning
       >
         <ReactQueryProvider>
           <ThemeProvider
             attribute="class"
-            defaultTheme="system"
-            enableSystem
+            defaultTheme="light"
+            enableSystem={false}
             disableTransitionOnChange
           >
             {children}
@@ -148,7 +121,7 @@ export default function RootLayout({ children }: RootLayoutProps) {
               duration={4000}
               expand={true}
               closeButton={true}
-              theme="system"
+              theme="light"
               richColors={true}
               visibleToasts={5}
               toastOptions={{

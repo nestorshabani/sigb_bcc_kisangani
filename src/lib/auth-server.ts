@@ -2,48 +2,34 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { PrismaClient, Prisma, QualiteUtilisateur } from "@prisma/client";
-import { User } from "./auth";
+import { QualiteUtilisateur, Prisma } from "@prisma/client";
 
-const prisma = new PrismaClient();
-const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    "votre-super-secret-jwt-32-caracteres-minimum-pour-bcc-kisangani-2025"
-);
+import { User, TokenPayload } from "../types/auth";
+import { prisma } from "./prisma";
 
-interface TokenPayload extends Record<string, unknown> {
-  userId: string;
-  email: string;
-  nom: string;
-  postNom: string;
-  prenom?: string | null;
-  qualite: QualiteUtilisateur;
-  departement?: string | null;
-  matricule?: string | null;
-  dureeMaxEmprunt: number;
-  quotaEmprunts: number;
-  iss: string;
-  aud: string;
-  exp?: number;
-  iat?: number;
-}
+const JWT_SECRET = () => {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error(
+      "JWT_SECRET manquant ou trop court. Configurez-le dans .env"
+    );
+  }
+  return new TextEncoder().encode(secret);
+};
 
 export class AuthServerService {
   static async verifyToken(token: string): Promise<User | null> {
     try {
-      const { payload } = await jwtVerify(token, JWT_SECRET);
+      const { payload } = await jwtVerify(token, JWT_SECRET());
       const potentialPayload = payload as unknown;
 
       if (
         typeof potentialPayload === "object" &&
         potentialPayload !== null &&
-        "userId" in potentialPayload &&
+        "id" in potentialPayload &&
         "email" in potentialPayload &&
         "nom" in potentialPayload &&
-        "qualite" in potentialPayload &&
-        "dureeMaxEmprunt" in potentialPayload &&
-        "quotaEmprunts" in potentialPayload
+        "qualite" in potentialPayload
       ) {
         const tokenPayload = potentialPayload as TokenPayload;
 
@@ -55,7 +41,7 @@ export class AuthServerService {
         }
 
         const userFromDb = await prisma.utilisateur.findUnique({
-          where: { id: tokenPayload.userId },
+          where: { id: tokenPayload.id },
           select: {
             id: true,
             email: true,
@@ -63,6 +49,9 @@ export class AuthServerService {
             postNom: true,
             prenom: true,
             telephone: true,
+            sexe: true,
+            dateNaissance: true,
+            adresse: true,
             qualite: true,
             departement: true,
             matricule: true,
@@ -71,6 +60,7 @@ export class AuthServerService {
             dateDerniereConnexion: true,
             dureeMaxEmprunt: true,
             quotaEmprunts: true,
+            dateInscription: true,
           },
         });
 
@@ -153,7 +143,7 @@ export class AuthServerService {
     const user = await this.getCurrentUser();
 
     if (!user) {
-      redirect("/connexion?error=auth-required");
+      redirect("/auth/connexion?error=auth-required");
     }
 
     if (requiredQualite && user.qualite !== requiredQualite) {
@@ -180,27 +170,9 @@ export class AuthServerService {
     return user;
   }
 
-  static async checkPermission(
-    user: User,
-    action: "CREATE" | "READ" | "UPDATE" | "DELETE" | "VALIDATE"
-  ): Promise<boolean> {
-    const permissions: Record<QualiteUtilisateur, string[]> = {
-      SUPER_ADMIN: ["CREATE", "READ", "UPDATE", "DELETE", "VALIDATE"],
-      DIRECTEUR: ["CREATE", "READ", "UPDATE", "VALIDATE"],
-      BIBLIOTHECAIRE: ["CREATE", "READ", "UPDATE", "VALIDATE"],
-      AGENT_BCC: ["CREATE", "READ", "UPDATE"],
-      ETUDIANT: ["READ"],
-      ELEVE: ["READ"],
-      EMPLOYEUR: ["READ"],
-      EXTERNE: ["READ"],
-    };
-
-    return permissions[user.qualite]?.includes(action) || false;
-  }
-
   static async createToken(user: User): Promise<string> {
-    const payload = {
-      userId: user.id,
+    const payload: TokenPayload = {
+      id: user.id,
       email: user.email,
       nom: user.nom,
       postNom: user.postNom,
@@ -216,86 +188,12 @@ export class AuthServerService {
 
     const token = await new SignJWT(payload)
       .setProtectedHeader({ alg: "HS256" })
-      .setExpirationTime("8h")
+      .setExpirationTime("2h")
       .setIssuedAt()
       .setNotBefore(Math.floor(Date.now() / 1000))
-      .sign(JWT_SECRET);
+      .sign(JWT_SECRET());
 
     return token;
-  }
-
-  static async getUserById(userId: string): Promise<User | null> {
-    try {
-      const user = await prisma.utilisateur.findUnique({
-        where: { id: userId },
-        select: {
-          id: true,
-          email: true,
-          nom: true,
-          postNom: true,
-          prenom: true,
-          telephone: true,
-          qualite: true,
-          departement: true,
-          matricule: true,
-          estActif: true,
-          estVerifie: true,
-          dateDerniereConnexion: true,
-          dureeMaxEmprunt: true,
-          quotaEmprunts: true,
-        },
-      });
-
-      return user;
-    } catch (error) {
-      console.error("Erreur récupération utilisateur:", error);
-      return null;
-    }
-  }
-
-  static async canAccessDepartment(
-    user: User,
-    department: string
-  ): Promise<boolean> {
-    if (user.qualite === "SUPER_ADMIN") {
-      return true;
-    }
-
-    if (user.qualite === "DIRECTEUR" || user.qualite === "BIBLIOTHECAIRE") {
-      return true;
-    }
-
-    return user.departement === department;
-  }
-
-  static async auditSecurityAction(
-    action: string,
-    tableConcernee: string,
-    enregistrementId?: string,
-    details?: Record<string, unknown>
-  ): Promise<void> {
-    try {
-      const user = await this.getCurrentUser();
-
-      // Conversion sécurisée en Prisma.JsonValue
-      const jsonDetails: Prisma.JsonValue = details
-        ? JSON.parse(JSON.stringify(details))
-        : null;
-
-      await prisma.logAudit.create({
-        data: {
-          action,
-          tableConcernee,
-          enregistrementId: enregistrementId || null,
-          utilisateurId: user?.id || "system",
-          adresseIP: "server-component",
-          anciennesValeures: jsonDetails,
-          nouvellesValeures: {},
-        },
-      });
-    } catch (error) {
-      console.error("Erreur journalisation sécurité:", error);
-    }
   }
 
   static async setAuthCookie(token: string): Promise<void> {
@@ -307,7 +205,7 @@ export class AuthServerService {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "strict",
-      maxAge: 60 * 60 * 8,
+      maxAge: 60 * 60 * 2,
       path: "/",
     });
   }
@@ -324,5 +222,86 @@ export class AuthServerService {
       maxAge: 0,
       path: "/",
     });
+  }
+
+  static async getUserById(userId: string): Promise<User | null> {
+    try {
+      const user = await prisma.utilisateur.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          nom: true,
+          postNom: true,
+          prenom: true,
+          telephone: true,
+          sexe: true,
+          dateNaissance: true,
+          adresse: true,
+          qualite: true,
+          departement: true,
+          matricule: true,
+          estActif: true,
+          estVerifie: true,
+          dateDerniereConnexion: true,
+          dureeMaxEmprunt: true,
+          quotaEmprunts: true,
+          dateInscription: true,
+        },
+      });
+
+      return user;
+    } catch (error) {
+      console.error("Erreur récupération utilisateur:", error);
+      return null;
+    }
+  }
+
+  static async canAccessDashboard(
+    user: User,
+    dashboardPath: string
+  ): Promise<boolean> {
+    const userDashboardPaths: Record<QualiteUtilisateur, string> = {
+      SUPER_ADMIN: "/",
+      DIRECTEUR: "/directeur",
+      BIBLIOTHECAIRE: "/bibliothecaire",
+      AGENT_BCC: "/agent-bcc",
+      ETUDIANT: "/etudiant",
+      ELEVE: "/eleve",
+      EMPLOYEUR: "/employeur",
+      EXTERNE: "/externe",
+    };
+
+    return userDashboardPaths[user.qualite] === dashboardPath;
+  }
+
+  static async auditSecurityAction(
+    action: string,
+    tableConcernee: string,
+    enregistrementId?: string,
+    details?: Record<string, unknown>
+  ): Promise<void> {
+    try {
+      const user = await this.getCurrentUser();
+
+      const anciennesValeures: Prisma.InputJsonValue = {};
+      const nouvellesValeures: Prisma.InputJsonValue = details
+        ? JSON.parse(JSON.stringify(details))
+        : {};
+
+      await prisma.logAudit.create({
+        data: {
+          action,
+          tableConcernee,
+          enregistrementId: enregistrementId || null,
+          utilisateurId: user?.id || "system",
+          adresseIP: "server-component",
+          anciennesValeures,
+          nouvellesValeures,
+        },
+      });
+    } catch (error) {
+      console.error("Erreur journalisation sécurité:", error);
+    }
   }
 }

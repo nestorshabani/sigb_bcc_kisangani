@@ -1,33 +1,28 @@
-//src/app/api/auth/connexion/page.tsx
+//src/app/api/auth/connexion/route.ts
+
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/auth";
-import { cookies } from "next/headers";
+import { AuthServerService } from "@/lib/auth-server";
 import { prisma } from "@/lib/prisma";
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
 
-    // VALIDATION DES DONNÉES
     if (!body.email?.trim() || !body.motDePasse) {
       return NextResponse.json(
-        {
-          success: false,
-          error: "L'email et le mot de passe sont requis",
-        },
+        { success: false, error: "L'email et le mot de passe sont requis" },
         { status: 400 }
       );
     }
 
     const email = body.email.trim().toLowerCase();
 
-    // VÉRIFICATION DES CREDENTIALS (utilise votre AuthService)
     const result = await AuthService.verifyCredentials({
       email,
       motDePasse: body.motDePasse,
     });
 
-    // JOURNALISATION DANS VOTRE SCHÉMA LogAudit
     await prisma.logAudit.create({
       data: {
         action: "TENTATIVE_CONNEXION",
@@ -45,17 +40,8 @@ export async function POST(request: NextRequest) {
     });
 
     if (result.success && result.user && result.token) {
-      // COOKIE HTTP-ONLY (cohérent avec votre middleware)
-      const cookieStore = await cookies();
-      cookieStore.set("auth-token", result.token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "strict", // Plus strict que 'lax'
-        maxAge: 60 * 60 * 8, // 8 heures comme votre config
-        path: "/",
-      });
+      await AuthServerService.setAuthCookie(result.token);
 
-      // RÉCUPÉRATION DONNÉES COMPLÈTES (aligné sur votre schéma)
       const userWithDetails = await prisma.utilisateur.findUnique({
         where: { id: result.user.id },
         select: {
@@ -100,8 +86,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            error:
-              "Votre compte a été désactivé. Veuillez contacter l'administrateur.",
+            error: "Votre compte a été désactivé. Contactez l'administrateur.",
           },
           { status: 403 }
         );
@@ -125,19 +110,17 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            error: "Compte non vérifié. Veuillez vérifier votre email.",
+            error: "Compte non vérifié. Vérifiez votre email.",
           },
           { status: 403 }
         );
       }
 
-      // MISE À JOUR DERNIÈRE CONNEXION
       await prisma.utilisateur.update({
         where: { id: userWithDetails.id },
         data: { dateDerniereConnexion: new Date() },
       });
 
-      // JOURNALISATION SUCCÈS
       await prisma.logAudit.create({
         data: {
           action: "CONNEXION_REUSSIE",
@@ -152,7 +135,6 @@ export async function POST(request: NextRequest) {
         },
       });
 
-      // RÉPONSE (alignée sur votre interface User)
       const response = NextResponse.json({
         success: true,
         user: {
@@ -176,7 +158,6 @@ export async function POST(request: NextRequest) {
         message: "Authentification réussie",
       });
 
-      // Header optionnel pour debug (retirer en production)
       if (process.env.NODE_ENV === "development") {
         response.headers.set(
           "X-Auth-Token-Debug",
@@ -186,7 +167,6 @@ export async function POST(request: NextRequest) {
 
       return response;
     } else {
-      // JOURNALISATION ÉCHEC
       await prisma.logAudit.create({
         data: {
           action: "CONNEXION_ECHOUEE",
@@ -234,16 +214,12 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json(
-      {
-        success: false,
-        error: "Erreur interne du serveur",
-      },
+      { success: false, error: "Erreur interne du serveur" },
       { status: 500 }
     );
   }
 }
 
-// MÉTHODES NON AUTORISÉES (cohérent avec vos conventions)
 export async function GET() {
   return NextResponse.json(
     { success: false, error: "Méthode non autorisée" },

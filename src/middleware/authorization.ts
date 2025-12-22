@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unused-vars */
 // src/middleware/authorization.ts
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -259,8 +260,7 @@ export async function authorizeApiRequest(
       return null;
 
     case "AGENT_BCC":
-      // Vérifier les accès spécifiques aux départements si nécessaire
-      // Pour l'instant, accès complet
+
       return null;
 
     case "ETUDIANT":
@@ -269,8 +269,6 @@ export async function authorizeApiRequest(
     case "EXTERNE":
       // Pour les usagers, vérifier l'accès à leurs propres données
       if (pathname.includes("/mes-")) {
-        // Vérifier que l'usager accède à ses propres données
-        // Cette logique serait implémentée dans le handler spécifique
         return null;
       }
       break;
@@ -283,6 +281,7 @@ export async function authorizeApiRequest(
 export function checkPermission(
   qualite: QualiteUtilisateur,
   action: "CREATE" | "READ" | "UPDATE" | "DELETE",
+
   _resource:
     | "UTILISATEUR"
     | "OUVRAGE"
@@ -314,10 +313,6 @@ export async function checkResourceAccess(
   _resourceType: "UTILISATEUR" | "EMPRUNT" | "RESERVATION",
   _resourceId: string
 ): Promise<{ authorized: boolean; error?: string }> {
-  // Pour l'instant, logique simplifiée
-  // Dans une version complète, on irait chercher la ressource en base
-  // et vérifier les permissions spécifiques
-
   if (userContext.qualite === "SUPER_ADMIN") {
     return { authorized: true };
   }

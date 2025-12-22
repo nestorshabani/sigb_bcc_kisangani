@@ -1,5 +1,3 @@
-// src/app/auth/connexion/page.tsx
-
 "use client";
 
 import { useState, useEffect } from "react";
@@ -158,7 +156,6 @@ export default function LoginPage() {
       const data = await response.json();
 
       if (response.ok && data.success) {
-        // CORRECTION: utiliser data.user (pas data.utilisateur)
         const userName = `${data.user.nom} ${data.user.postNom || ""}`.trim();
 
         toast.success("Connexion réussie", {
@@ -252,10 +249,21 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen flex bg-linear-to-br from-slate-50 via-blue-50 to-indigo-100">
-      <div className="hidden lg:flex lg:w-1/2 bg-linear-to-br from-blue-900 via-blue-800 to-indigo-900 relative overflow-hidden">
+      {/* SECTION GAUCHE : IMAGE BIBLIOTHÈQUE MODERNE */}
+      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden">
+        <div
+          className="absolute inset-0 bg-cover bg-center transition-transform duration-10000 hover:scale-105"
+          style={{
+            backgroundImage:
+              "url('https://images.unsplash.com/photo-1521587760476-6c12a4b040da?auto=format&fit=crop&q=80&w=2000')",
+          }}
+        />
+        {/* Overlay Dégradé */}
+        <div className="absolute inset-0 bg-linear-to-br from-blue-900/90 via-blue-800/40 to-transparent"></div>
+
         <div className="absolute inset-0 flex items-center justify-center p-12">
           <div className="text-center text-white space-y-8 z-10">
-            <div className="relative group">
+            <div className="relative group mx-auto w-fit">
               <div className="w-40 h-40 rounded-3xl bg-white/10 backdrop-blur-lg border border-white/20 shadow-2xl flex items-center justify-center p-6 transform group-hover:scale-105 transition-all duration-500">
                 <div className="w-32 h-32 bg-white rounded-2xl flex items-center justify-center">
                   <Building2 className="w-17 h-17 text-blue-900" />
@@ -266,57 +274,46 @@ export default function LoginPage() {
 
             <div className="space-y-6">
               <div className="space-y-3">
-                <h1 className="text-5xl font-bold tracking-tight bg-linear-to-r from-white to-blue-100 bg-clip-text text-transparent">
+                <h1 className="text-5xl font-bold tracking-tight bg-linear-to-r from-white to-blue-100 bg-clip-text text-transparent drop-shadow-sm">
                   BCC Kisangani
                 </h1>
-                <p className="text-2xl text-blue-100 opacity-90 font-light">
+                <p className="text-2xl text-blue-50 opacity-90 font-light">
                   Banque Centrale du Congo
                 </p>
-                <p className="text-xl text-blue-200 opacity-80 max-w-md mx-auto leading-relaxed font-medium">
+                <p className="text-xl text-blue-100 opacity-80 max-w-md mx-auto leading-relaxed font-medium">
                   Système Intégré de Gestion de Bibliothèque
                 </p>
               </div>
             </div>
 
-            <div className="pt-8 border-t border-blue-500/30">
+            <div className="pt-8 border-t border-white/20">
               <div className="grid grid-cols-1 gap-4 text-sm">
-                <div className="flex items-center justify-center space-x-3 text-blue-200 bg-blue-800/40 py-3 px-6 rounded-2xl backdrop-blur-sm border border-blue-500/30">
+                <div className="flex items-center justify-center space-x-3 text-white bg-white/10 py-3 px-6 rounded-2xl backdrop-blur-md border border-white/20">
                   <Shield className="w-5 h-5" />
                   <span className="font-medium">
                     Environnement Sécurisé BCC
                   </span>
                 </div>
-                <div className="flex items-center justify-center space-x-3 text-blue-200 bg-blue-800/40 py-3 px-6 rounded-2xl backdrop-blur-sm border border-blue-500/30">
-                  <Lock className="w-5 h-5" />
-                  <span className="font-medium">Chiffrement AES-256</span>
-                </div>
               </div>
             </div>
           </div>
         </div>
-
-        <div className="absolute inset-0 bg-linear-to-t from-black/10 to-transparent"></div>
-        <div className="absolute top-10 left-10 w-80 h-80 bg-blue-600 rounded-full mix-blend-multiply filter blur-3xl opacity-20 animate-float"></div>
-        <div className="absolute bottom-10 right-10 w-80 h-80 bg-indigo-600 rounded-full mix-blend-multiply filter blur-3xl opacity-20 animate-float-delayed"></div>
       </div>
 
+      {/* SECTION DROITE : FORMULAIRE (Inchangé) */}
       <div className="flex-1 flex items-center justify-center px-4 py-8 sm:px-6 lg:px-8 xl:px-12">
         <div className="w-full max-w-md space-y-8">
           <div className="lg:hidden text-center mb-8 space-y-6">
             <div className="relative mx-auto w-24 h-24">
-              <div className="w-full h-full rounded-2xl bg-white/80 backdrop-blur-sm border border-blue-200 shadow-lg flex items-center justify-center p-3 transform hover:scale-105 transition-transform">
+              <div className="w-full h-full rounded-2xl bg-white/80 backdrop-blur-sm border border-blue-200 shadow-lg flex items-center justify-center p-3">
                 <Building2 className="w-16 h-16 text-blue-600" />
               </div>
             </div>
-            <div className="space-y-3">
-              <Building2 className="w-10 h-10 mx-auto text-blue-600" />
+            <div className="space-y-2">
               <h2 className="text-3xl font-bold text-gray-900">
                 BCC Kisangani
               </h2>
-              <p className="text-gray-600 text-base">
-                Banque Centrale du Congo
-              </p>
-              <p className="text-sm text-gray-500 font-medium">
+              <p className="text-gray-600">
                 Système de Gestion de Bibliothèque
               </p>
             </div>
@@ -347,30 +344,20 @@ export default function LoginPage() {
                     Email
                   </label>
                   <div className="relative">
-                    <Mail className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5 group-focus-within:text-blue-500 transition-colors duration-300" />
+                    <Mail className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5 group-focus-within:text-blue-500 transition-colors" />
                     <input
                       id="email"
                       name="email"
                       type="email"
-                      autoComplete="email"
                       required
                       value={credentials.email}
                       onChange={handleChange}
-                      className="block w-full pl-12 pr-4 py-4 border border-gray-300 rounded-xl shadow-sm focus:outline-none focus:ring-3 focus:ring-blue-500/50 focus:border-blue-500 transition-all duration-300 placeholder-gray-400 bg-white/70 backdrop-blur-sm text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="block w-full pl-12 pr-4 py-4 border border-gray-300 rounded-xl shadow-sm focus:outline-none focus:ring-3 focus:ring-blue-500/50 focus:border-blue-500 transition-all placeholder-gray-400 bg-white/70 text-gray-900 disabled:opacity-50"
                       placeholder="votre.email@bcc.cd"
                       disabled={isLoading}
                       autoFocus
                     />
-                    {credentials.email && !isValidEmail(credentials.email) && (
-                      <AlertCircle className="absolute right-3 top-1/2 transform -translate-y-1/2 text-red-500 w-5 h-5" />
-                    )}
                   </div>
-                  {credentials.email && !isValidEmail(credentials.email) && (
-                    <p className="mt-2 text-sm text-red-600 flex items-center space-x-1">
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Format d&apos;email invalide</span>
-                    </p>
-                  )}
                 </div>
 
                 <div className="relative group">
@@ -383,29 +370,28 @@ export default function LoginPage() {
                     </label>
                     <a
                       href="/mot-de-passe-oublie"
-                      className="text-xs text-blue-600 hover:text-blue-500 transition-colors font-medium hover:underline"
+                      className="text-xs text-blue-600 hover:text-blue-500 font-medium hover:underline"
                     >
                       Mot de passe oublié ?
                     </a>
                   </div>
                   <div className="relative">
-                    <Lock className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5 group-focus-within:text-blue-500 transition-colors duration-300" />
+                    <Lock className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5 group-focus-within:text-blue-500 transition-colors" />
                     <input
                       id="motDePasse"
                       name="motDePasse"
                       type={showPassword ? "text" : "password"}
-                      autoComplete="current-password"
                       required
                       value={credentials.motDePasse}
                       onChange={handleChange}
-                      className="block w-full pl-12 pr-12 py-4 border border-gray-300 rounded-xl shadow-sm focus:outline-none focus:ring-3 focus:ring-blue-500/50 focus:border-blue-500 transition-all duration-300 placeholder-gray-400 bg-white/70 backdrop-blur-sm text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="block w-full pl-12 pr-12 py-4 border border-gray-300 rounded-xl shadow-sm focus:outline-none focus:ring-3 focus:ring-blue-500/50 focus:border-blue-500 transition-all placeholder-gray-400 bg-white/70 text-gray-900 disabled:opacity-50"
                       placeholder="Votre mot de passe"
                       disabled={isLoading}
                     />
                     <button
                       type="button"
                       onClick={togglePasswordVisibility}
-                      className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors p-2 rounded-lg hover:bg-gray-100 disabled:opacity-50"
+                      className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 p-2"
                       disabled={isLoading}
                     >
                       {showPassword ? (
@@ -419,15 +405,10 @@ export default function LoginPage() {
               </div>
 
               {error && (
-                <div className="rounded-xl bg-red-50/80 backdrop-blur-sm p-4 border border-red-200 transform animate-in fade-in duration-300">
-                  <div className="flex items-center space-x-3 text-red-800">
+                <div className="rounded-xl bg-red-50/80 backdrop-blur-sm p-4 border border-red-200 animate-in fade-in duration-300">
+                  <div className="flex items-center space-x-3 text-red-800 text-sm">
                     <AlertCircle className="w-5 h-5 shrink-0" />
-                    <div>
-                      <p className="font-semibold text-sm">
-                        Erreur d&apos;authentification
-                      </p>
-                      <p className="text-sm opacity-90 mt-1">{error}</p>
-                    </div>
+                    <p>{error}</p>
                   </div>
                 </div>
               )}
@@ -435,12 +416,12 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={isLoading || !isFormValid}
-                className="group relative w-full flex justify-center items-center py-4 px-6 border border-transparent rounded-xl shadow-lg text-white bg-linear-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 focus:outline-none focus:ring-4 focus:ring-blue-500/50 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-300 font-semibold text-base transform hover:scale-[1.02] active:scale-[0.98] disabled:transform-none"
+                className="group relative w-full flex justify-center items-center py-4 px-6 border border-transparent rounded-xl shadow-lg text-white bg-linear-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 focus:outline-none focus:ring-4 focus:ring-blue-500/50 disabled:opacity-50 transition-all font-semibold text-base transform hover:scale-[1.02] active:scale-[0.98]"
               >
                 {isLoading ? (
                   <div className="flex items-center space-x-3">
                     <Loader2 className="w-5 h-5 animate-spin" />
-                    <span>Connexion en cours...</span>
+                    <span>Connexion...</span>
                   </div>
                 ) : (
                   <>
@@ -451,14 +432,14 @@ export default function LoginPage() {
               </button>
             </form>
 
-            <div className="mt-8 p-4 bg-blue-50/80 backdrop-blur-sm rounded-xl border border-blue-200 transform hover:scale-[1.01] transition-transform duration-300">
+            <div className="mt-8 p-4 bg-blue-50/80 backdrop-blur-sm rounded-xl border border-blue-200">
               <div className="flex items-start space-x-3">
                 <Shield className="w-5 h-5 text-blue-600 mt-0.5 shrink-0" />
                 <div className="text-sm text-blue-800">
                   <p className="font-semibold">Environnement Sécurisé BCC</p>
-                  <p className="mt-1 opacity-90 leading-relaxed">
+                  <p className="mt-1 opacity-90 leading-relaxed text-xs">
                     Conformité aux standards de sécurité bancaire de la Banque
-                    Centrale du Congo. Toutes les communications sont chiffrées.
+                    Centrale du Congo.
                   </p>
                 </div>
               </div>
